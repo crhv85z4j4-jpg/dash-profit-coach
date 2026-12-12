@@ -11,8 +11,8 @@ Requires Node.js 18+ (tested on 22).
 ```bash
 npm install
 npm start          # builds, then serves http://localhost:8080/
-npm test           # build + 29 unit tests (offer math, shift log, CSV, prefill parser)
-npm run test:e2e   # 7 browser tests: UI, mobile layout, offline, shift log, settings, prefill
+npm test           # build + 30 unit tests (offer math, shift log, CSV, prefill parser)
+npm run test:e2e   # 8 browser tests: UI, keypad, mobile layout, offline, shift log, settings, prefill, screenshot reader
 ```
 
 `npm run test:e2e` needs Playwright with Chromium. If you don't have it:
@@ -39,7 +39,8 @@ The app never changes these on its own.
 - **Two-number keypad:** tap the pay digits (for example 9 . 5 0); it jumps to Miles by itself after two decimals. Then tap the miles digits (8 . 2). That's about 7 taps, and the iOS keyboard never opens.
   - Minutes are **estimated** as 10 min + 2 min/mi (shown as "≈26", labeled "Min (est.)", with a note in the result). Tap the Minutes tile to type your own if you expect a wait.
   - Tapping a tile replaces its value. **Clear** resets everything for the next offer.
-- **More inputs** (below the result) holds added miles, tolls/parking, time breakdown, Earn by Time details and the Shortcut paste button.
+- **More inputs** (below the result) holds added miles, tolls/parking, time breakdown and Earn by Time details.
+- **Paste screenshot / Choose screenshot** read pay and miles from an offer screenshot on the phone. See Screenshot reading below.
 
 The 10 min and 2 min/mi time-estimate values are starting guesses. Tune them in Settings › Time estimate by comparing with your real trips, or turn the estimate off to require typed minutes.
 
@@ -127,45 +128,32 @@ I tested in Chromium with an iPhone-sized touch viewport (320–430 px wide), no
 5. Check that the bottom tab bar sits clear of the home indicator and the header clears the notch.
 6. After you deploy an update, reopen the app twice. The first open fetches the new version and the second uses it.
 
-## Optional: iPhone Shortcut to prefill numbers from a screenshot
+## Screenshot reading (on the phone)
 
-**Status:** I designed this from the Shortcuts actions listed below, but **I could not run it on an iPhone, so it is unverified.** The app side is tested: it reads the clipboard when you tap Paste numbers, keeps only payout, miles and minutes, and requires verification before scoring. Manual entry is always available, and the Clear button is right there.
+Take a screenshot of the offer **while parked**, and the app reads pay and miles from it **on your iPhone**. The text reader (Tesseract, open source) is part of the app and served from your own site. The picture is never uploaded, shown or saved. The text it finds, which can include a customer's name or address, is thrown away, and only pay, miles and minutes are kept.
 
-Only take the screenshot while you're **parked**.
+**Fastest way, which never saves the screenshot to Photos:**
+1. Take a screenshot (side button + volume up).
+2. Tap the thumbnail in the corner, then tap **Done**, then **Copy and Delete**.
+3. Switch to Dash Coach, tap **Paste screenshot**, then tap iOS's **Paste** bubble.
+4. Pay and miles fill in, highlighted. Glance at the Dasher app and tap **Numbers match**. Minutes use your time estimate unless you type them.
 
-### What it does
+**Or:** tap **Choose screenshot** and pick it from Photos. That screenshot stays in Photos, and in iCloud if iCloud Photos is on, so delete it afterwards.
 
-The Shortcut finds the latest screenshot, reads its text **on the device** (Live Text), pulls out the first dollar amount and the first mileage, and copies only `pay=$X mi=Y` to the clipboard. Then:
+**First use must be online.** It downloads the reader, about 7 MB, once. After that it works offline. Settings and the rest of the app never need it.
 
-1. Open Dash Coach and tap **Paste numbers**. iOS shows a "Paste" bubble; tap it.
-2. The fields fill in and are highlighted. The verdict stays **NEEDS INPUT** until you compare them with the Dasher app and tap **Numbers match** (or retype each highlighted field).
-3. Enter your own time estimate. Offer cards usually show a deliver-by time, not minutes.
-
-The app never sees the image. It doesn't accept image uploads at all.
-
-### Exact setup (Shortcuts app, iOS 17 or 18; Live Text needs iPhone XS or newer)
-
-1. Open **Shortcuts**, tap **+**, and name the shortcut **Dash Numbers**.
-2. Add **Get Latest Screenshots**. Tap the count and set it to **1**.
-3. Add **Extract Text from Image**. Its input should be *Latest Screenshots*.
-4. Add **Match Text**. Pattern: `\$\d+(\.\d{1,2})?`. Input: *Text from Image*. Keep Case Sensitive on.
-5. Add **Get Item from List**, set to **First Item** of *Matches*. Tap the output and rename it **Pay**.
-6. Add another **Match Text**. Pattern: `\d+(\.\d+)?(?=\s?mi\b)`. Input: *Text from Image* (tap the field and pick the magic variable from step 3).
-7. Add **Get Item from List**, **First Item** of *Matches*. Rename the output **Miles**.
-8. Add **Text** and type `pay=`, insert **Pay**, then type ` mi=` (with a leading space), and insert **Miles**.
-9. Add **Copy to Clipboard** with input *Text*. Expand it and set **Local Only: On** and **Expire At: 2 minutes from now** (use "Current Date" plus 2 minutes, or leave Expire off if your iOS version doesn't offer it).
-10. Optional: add **Delete Photos** with input *Latest Screenshots*. iOS will ask you to confirm the delete each time.
-
-**Running it:** take the screenshot, then run **Dash Numbers** from a Home Screen icon, a widget, or Settings › Accessibility › Touch › **Back Tap**. Then switch to Dash Coach and tap Paste numbers.
+Pasting text also works, for example `pay=9.50 mi=8.2 min=25` from your own Shortcut. The app keeps only the numbers.
 
 ### Limitations (read these)
 
-- **Screenshots are saved to Photos by iOS.** If iCloud Photos is on, iOS uploads them to iCloud. That isn't this app, but it is an upload. Use step 10 or delete the screenshot yourself, and check Recently Deleted.
-- The **first** dollar amount might not be the total offer, for example if a peak-pay badge is shown first. The **first** "mi" figure might be wrong too. That's why verification is required.
-- The Shortcut **cannot open the home-screen app** directly. iOS's "Open URLs" opens Safari, whose storage is separate. Use the clipboard instead.
-  - URL prefill exists anyway: `https://…/#pay=9&mi=8&min=25`. The fragment never reaches the server, and the app clears it immediately. Pages opened in Safari use Safari's own settings, not the home-screen app's.
-- iOS text recognition can misread digits, for example 8 as 3, or misplace a decimal point.
-- If you paste raw text that the Shortcut didn't reduce, the app still extracts only the three numbers and discards the text, but that raw text sat in your clipboard. The steps above copy numbers only.
+- **Not yet tried on a real iPhone or a real Dasher screenshot.**
+  - The browser tests read a generic sample offer screenshot correctly in light and dark mode, in Chromium in 0.3–0.8 s, including offline.
+  - An iPhone may take 1–3 s.
+  - Real Dasher layouts and fonts may read differently.
+- It takes the **first dollar amount** as the pay and the **first "mi" number** as the miles. A badge such as peak pay shown above the total could be picked instead. That's why you must confirm before it scores.
+- Text recognition can misread digits, for example 8 vs 3, or drop a decimal point. Check the highlighted numbers.
+- Offers show a deliver-by time, not minutes, so time comes from your estimate (Settings › Time estimate) or what you type.
+- Pasting a screenshot depends on Safari allowing images to be read from the clipboard. If Paste doesn't work on your phone, use Choose screenshot or the keypad.
 
 ## Dasher integration
 
@@ -175,13 +163,15 @@ The app never sees the image. It doesn't accept image uploads at all.
 
 - No server, account, cookies, analytics or third-party requests. A Content Security Policy limits the page to its own origin, and the browser tests assert that no other origin is contacted.
 - Two things are stored on the phone: settings and shifts (`localStorage`). Settings › **Delete all data** erases both.
+- The screenshot reader's program files are cached by the browser for offline use. They contain no personal data.
 
 ## Project layout
 
 ```
 src/calc.ts      offer math (pure, unit-tested)
 src/shifts.ts    shift stats, weekly progress, grouping, CSV
-src/prefill.ts   clipboard/URL text → payout, miles, minutes only
+src/prefill.ts   text → payout, miles, minutes only
+src/ocr.ts       on-device screenshot reading (Tesseract)
 src/storage.ts   localStorage
 src/app.ts       UI
 src/sw.ts        service worker (offline cache, versioned per build)

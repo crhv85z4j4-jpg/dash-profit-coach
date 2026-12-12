@@ -106,9 +106,21 @@ test("prefill: raw on-screen text → numbers only; addresses ignored", () => {
   const text = "$9.50\nGuaranteed (incl. tips)\n8.2 mi\nDeliver by 7:45 PM\n123 Main St, Roswell GA\nJane D.";
   const p = parsePrefill(text);
   assert.deepEqual([p.payout, p.miles, p.minutes], [9.5, 8.2, null]);
-  assert.ok(p.notes.some((n) => /No minutes/.test(n)));
+  assert.ok(p.notes.some((n) => /No minutes on screen/.test(n)));
   assert.equal(JSON.stringify(p).includes("Main"), false);
   assert.equal(JSON.stringify(p).includes("Jane"), false);
   const none = parsePrefill("hello");
   assert.deepEqual([none.payout, none.miles, none.minutes], [null, null, null]);
+});
+
+test("prefill: tolerates common text-recognition slips", () => {
+  const p = parsePrefill("S9.50\nGuaranteed\n8.2mi\nDeliver by 7:45 PM\n4 Smith St");
+  assert.deepEqual([p.payout, p.miles], [9.5, 8.2]);
+  const q = parsePrefill("$ 12.25 total\n3,4 mi");
+  assert.deepEqual([q.payout, q.miles], [12.25, 3.4]);
+  // words starting with S aren't money
+  assert.equal(parsePrefill("Suite 100 Smith").payout, null);
+  // status-bar style numbers aren't money or miles
+  const r = parsePrefill("7:55 96%");
+  assert.deepEqual([r.payout, r.miles, r.minutes], [null, null, null]);
 });

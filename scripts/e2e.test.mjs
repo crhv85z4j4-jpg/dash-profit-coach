@@ -232,7 +232,7 @@ test("prefill must be verified before scoring; URL fragment is cleared", async (
   const { context, page } = await newPage();
   await page.goto(BASE + "#pay=9.00&mi=8&min=25");
   await page.waitForFunction(() => location.hash === "");
-  assert.equal(await page.inputValue("#payout"), "9");
+  assert.equal(await page.inputValue("#payout"), "9.00");
   assert.equal(await page.isVisible("#prefill-banner"), true);
   assert.equal(await page.textContent("#verdict"), "NEEDS INPUT");
   assert.match(await page.textContent("#reason"), /verified/);
@@ -245,13 +245,12 @@ test("prefill must be verified before scoring; URL fragment is cleared", async (
   // clipboard path (what the Shortcut fills)
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.evaluate(() => navigator.clipboard.writeText("$11.25\n6.1 mi\n123 Main St\nJane"));
-  await page.click("#more summary");
-  await page.click("#paste-numbers");
+  await page.click("#paste-shot");
   await page.waitForFunction(() => document.querySelector("#payout").value === "11.25");
   assert.equal(await page.inputValue("#payout"), "11.25");
   assert.equal(await page.inputValue("#offerMiles"), "6.1");
   assert.equal(await page.inputValue("#totalMinutes"), "");
-  assert.match(await page.textContent("#prefill-notes"), /No minutes found/);
+  assert.doesNotMatch(await page.textContent("#prefill-notes"), /No minutes/); // estimate covers time
   const stored = await page.evaluate(() => JSON.stringify(localStorage));
   assert.doesNotMatch(stored, /Main|Jane/);
   await context.close();
@@ -259,7 +258,7 @@ test("prefill must be verified before scoring; URL fragment is cleared", async (
 
 test("fast path: 2 numbers, auto-advance, no iOS keyboard, chart tab", async () => {
   const { context, page, errors } = await newPage();
-  assert.match(await page.textContent("#rule"), /\$4\.17 \+ \$1\.29\/mi · min \$6\.00/);
+  assert.match(await page.textContent("#rule"), /\$4\.17 \+ \$1\.29\/mi, min \$6Chart/);
   // 9.50 auto-advances to miles after two decimals; 8 more taps total
   for (const k of ["9", ".", "5", "0", "8", ".", "2"]) await page.click(`#keypad [data-key="${k}"]`);
   assert.equal(await page.inputValue("#payout"), "9.50");
@@ -287,6 +286,94 @@ test("fast path: 2 numbers, auto-advance, no iOS keyboard, chart tab", async () 
   assert.equal(rows[7], "826$14.44$18.60");
   assert.match(await page.textContent("#chart-basis"), /placeholder cost/);
   await page.screenshot({ path: SHOTS + "chart.png", fullPage: true });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+/** Render a generic offer-card screenshot (not any real app's design) at iPhone resolution. */
+async function makeOfferShot(path, { dark = false } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, deviceScaleFactor: 3 });
+  const p = await ctx.newPage();
+  const bg = dark ? "#111" : "#fff", fg = dark ? "#f2f2f2" : "#111", sub = dark ? "#aaa" : "#555";
+  await p.setContent(`<body style="margin:0;font-family:Helvetica,Arial,sans-serif;background:${bg};color:${fg}">
+    <div style="display:flex;justify-content:space-between;padding:14px 28px;font-weight:600">7:55<span>96%</span></div>
+    <div style="height:330px;background:${dark ? "#2a3340" : "#dfe7ef"}"></div>
+    <div style="padding:20px 24px">
+      <div style="font-size:44px;font-weight:800">$9.50</div>
+      <div style="color:${sub};font-size:17px">Guaranteed (incl. tips)</div>
+      <div style="font-size:24px;font-weight:700;margin-top:18px">8.2 mi</div>
+      <div style="color:${sub};font-size:17px;margin-top:6px">Deliver by 8:21 PM</div>
+      <div style="font-size:18px;margin-top:22px">Pickup: Sample Grill</div>
+      <div style="font-size:18px">Drop-off: 123 Main St, Roswell</div>
+    </div></body>`);
+  await p.screenshot({ path });
+  await ctx.close();
+}
+
+test("screenshot reader: on-device text reading fills pay and miles, needs confirmation, works offline", async () => {
+  const light = SHOTS + "sample-offer-light.png", dark = SHOTS + "sample-offer-dark.png";
+  await makeOfferShot(light);
+  await makeOfferShot(dark, { dark: true });
+  const { context, page, errors, foreign } = await newPage();
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller || navigator.serviceWorker.ready);
+
+  const read = async (file) => {
+    await page.setInputFiles("#shot-file", file);
+    await page.waitForFunction(() => /Read on this phone|Couldn't read/.test(document.querySelector("#prefill-notes").textContent), null, { timeout: 60000 });
+  };
+  await read(light);
+  console.log("# light:", await page.textContent("#prefill-notes"));
+  assert.match(await page.textContent("#prefill-notes"), /Read on this phone \([\d.]+ s\), picture discarded\.$/);
+  assert.equal(await page.inputValue("#payout"), "9.50");
+  assert.equal(await page.inputValue("#offerMiles"), "8.2");
+  assert.equal(await page.inputValue("#totalMinutes"), "");
+  assert.equal(await page.textContent("#qv-verdict"), "NEEDS INPUT");
+  assert.equal(await page.$$eval(".tile.unverified", (t) => t.length), 2);
+  await page.screenshot({ path: SHOTS + "ocr-verify.png" });
+  await page.click("#prefill-ok");
+  assert.equal(await page.textContent("#qv-verdict"), "PASS");
+  assert.match(await page.textContent("#qv-detail"), /need \$14\.69/);
+  // nothing from the picture is kept
+  const stored = await page.evaluate(() => JSON.stringify(localStorage));
+  assert.doesNotMatch(stored, /Main|Grill|Roswell/);
+  assert.equal(await page.$$eval("img, canvas", (e) => e.length), 0);
+  assert.equal(await page.inputValue("#shot-file"), "");
+
+  await page.click("#clear-offer");
+  await read(dark);
+  console.log("# dark:", await page.textContent("#prefill-notes"));
+  assert.equal(await page.inputValue("#payout"), "9.50");
+  assert.equal(await page.inputValue("#offerMiles"), "8.2");
+
+  // Paste path: image on the clipboard (iOS: screenshot → Done → Copy and Delete)
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.click("#clear-offer");
+  const b64 = readFileSync(light).toString("base64");
+  await page.evaluate(async (b) => {
+    const bin = atob(b);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const blob = new Blob([bytes], { type: "image/png" });
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+  }, b64);
+  assert.equal(await page.textContent("#prefill-notes"), "");
+  await page.click("#paste-shot");
+  await page.waitForFunction(() => /Read on this phone|Couldn't/.test(document.querySelector("#prefill-notes").textContent), null, { timeout: 60000 });
+  assert.equal(await page.inputValue("#payout"), "9.50");
+  assert.equal(await page.inputValue("#offerMiles"), "8.2");
+
+  // offline: the reader was cached on first use
+  const cachedOcr = await page.evaluate(async () => (await (await caches.open("dpc-ocr-v1")).keys()).map((r) => new URL(r.url).pathname.split("/ocr/")[1]));
+  assert.ok(cachedOcr.includes("lang/eng.traineddata.gz"), JSON.stringify(cachedOcr));
+  await context.setOffline(true);
+  await page.reload();
+  await page.waitForSelector("#keypad");
+  assert.equal(await page.textContent("#prefill-notes"), "");
+  await read(light);
+  assert.match(await page.textContent("#prefill-notes"), /Read on this phone/);
+  assert.equal(await page.inputValue("#offerMiles"), "8.2");
+
+  assert.deepEqual(foreign, []);
   assert.deepEqual(errors, []);
   await context.close();
 });

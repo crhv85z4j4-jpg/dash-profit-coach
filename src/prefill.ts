@@ -40,7 +40,9 @@ export function parsePrefill(raw: string): Prefill {
   }
 
   // 2) Raw on-screen text. Payout = first dollar amount.
-  const dollars = [...text.matchAll(new RegExp(String.raw`\$\s?` + NUM, "g"))].map((m) => num(m[1])).filter((n): n is number => n !== null);
+  // "$9.50"; text recognition sometimes reads "$" as "S" or "§", so accept those only with cents.
+  const dollarRe = new RegExp(String.raw`(?:\$\s?` + NUM + String.raw`|(?<![A-Za-z0-9])[S§]\s?(\d{1,4}[.,]\d{2})\b)`, "g");
+  const dollars = [...text.matchAll(dollarRe)].map((m) => num(m[1] ?? m[2])).filter((n): n is number => n !== null);
   const payout = dollars.length ? dollars[0] : null;
   if (dollars.length > 1) notes.push(`Found ${dollars.length} dollar amounts; used the first. Check it's the total offer.`);
 
@@ -50,7 +52,7 @@ export function parsePrefill(raw: string): Prefill {
 
   const minM = [...text.matchAll(new RegExp(NUM + String.raw`\s?(?:min|mins|minutes)\b`, "gi"))].map((m) => num(m[1])).filter((n): n is number => n !== null);
   const minutes = minM.length ? minM[0] : null;
-  if (minutes === null) notes.push("No minutes found. Offers usually show a deliver-by time, so enter your own time estimate.");
+  if (minutes === null) notes.push("No minutes on screen (offers show a deliver-by time): time is your estimate or what you type.");
 
   return { payout, miles, minutes, notes };
 }

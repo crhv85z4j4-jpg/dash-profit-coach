@@ -14,5 +14,9 @@
   "devDependencies": {
     "@types/node": "^22.20.8",
     "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
+    "tesseract.js": "7.0.0"
   }
 }

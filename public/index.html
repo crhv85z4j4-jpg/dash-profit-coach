@@ -35,11 +35,17 @@
       </div>
 
       <button type="button" id="rule" class="rule" data-goto="chart" aria-label="Pay rule. Open the chart.">
-        Need <strong id="rule-text">—</strong> <span class="rule-link">Chart ›</span>
+        Need <strong id="rule-text">—</strong><span class="rule-link">Chart ›</span>
       </button>
 
+      <div class="shot-row">
+        <button type="button" id="paste-shot" class="btn shot">Paste screenshot</button>
+        <button type="button" id="pick-shot" class="btn shot">Choose screenshot</button>
+        <input type="file" id="shot-file" accept="image/*" hidden>
+      </div>
+
       <div id="prefill-banner" class="banner warn" hidden>
-        <strong>Check these against the Dasher app.</strong>
+        <strong>Check pay and miles against the Dasher app.</strong>
         <span id="prefill-notes"></span>
         <div class="row">
           <button type="button" id="prefill-ok" class="btn primary">Numbers match</button>
@@ -130,9 +136,6 @@
           <p class="hint">Count each minute once. Driving = time on the road for the offer miles; repositioning = getting back to your zone.</p>
         </details>
 
-          <div class="row">
-            <button type="button" id="paste-numbers" class="btn">Paste numbers (Shortcut)</button>
-          </div>
         </details>
       </form>
 
@@ -235,7 +238,8 @@
         <h2>Privacy</h2>
         <ul class="plain">
           <li>Everything stays on this phone (browser local storage). No account, no server, no analytics.</li>
-          <li>The app never opens, uploads or keeps screenshots. “Paste numbers” reads the clipboard only when you tap it, keeps payout/miles/minutes, and drops the rest.</li>
+          <li>Screenshots you paste or choose are read <strong>on this phone</strong> by a text reader built into the app. The picture is never uploaded, shown or saved, and the text it finds (which may include a customer's name or address) is thrown away. Only pay, miles and minutes are kept, and you confirm them before scoring.</li>
+          <li>The clipboard is read only when you tap Paste screenshot.</li>
           <li>No customer names or addresses are stored. Merchant is stored only if you type it.</li>
         </ul>
       </div>

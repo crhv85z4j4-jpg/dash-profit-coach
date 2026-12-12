@@ -5,6 +5,8 @@ declare const self: ServiceWorkerGlobalScope;
 export {};
 
 const CACHE = "dpc-__VERSION__";
+/** Screenshot-reader files: cached the first time they're used, kept across app updates. */
+const OCR_CACHE = "dpc-ocr-v1";
 declare const __ASSETS__: string[];
 const ASSETS: string[] = __ASSETS__;
 
@@ -15,14 +17,27 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("dpc-") && k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("dpc-") && k !== CACHE && k !== OCR_CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
-  if (req.method !== "GET" || new URL(req.url).origin !== self.location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== "GET" || url.origin !== self.location.origin) return;
+  if (url.pathname.includes("/ocr/")) {
+    event.respondWith(
+      caches.open(OCR_CACHE).then(async (c) => {
+        const hit = await c.match(req, { ignoreSearch: true });
+        if (hit) return hit;
+        const res = await fetch(req);
+        if (res.ok) await c.put(req, res.clone());
+        return res;
+      }),
+    );
+    return;
+  }
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then((hit) => {
       if (hit) return hit;

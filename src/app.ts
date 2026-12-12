@@ -8,10 +8,11 @@ import {
   DAYPARTS, MODES, aggregate, groupBy, recommend, shiftMiles, statsFor, toCSV, toISODate, validateShift, weekProgress,
   type Aggregate, type Daypart, type GroupRow, type Shift, type ShiftMode,
 } from "./shifts.js";
-import { parsePrefill } from "./prefill.js";
+import { parsePrefill, type Prefill } from "./prefill.js";
+import { readOfferImage, warmUp } from "./ocr.js";
 import { clearAll, loadSettings, loadShifts, saveSettings, saveShifts } from "./storage.js";
 
-export const APP_VERSION = "1.1.0";
+export const APP_VERSION = "1.2.0";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const money = (x: number | null | undefined) => (isEntered(x) ? (x < 0 ? "-$" : "$") + Math.abs(x).toFixed(2) : "—");
@@ -175,7 +176,8 @@ function renderQuick(r: OfferResult) {
 
 function renderRule() {
   const q = quickRule(settings);
-  $("rule-text").textContent = `${money(q.fixed)} + ${money(q.perMile)}/mi · min ${money(q.floor)}`;
+  const floor = Number.isInteger(q.floor) ? `$${q.floor}` : money(q.floor);
+  $("rule-text").textContent = `${money(q.fixed)} + ${money(q.perMile)}/mi, min ${floor}`;
 }
 
 function renderChart() {
@@ -232,21 +234,29 @@ function clearOffer() {
 
 // ---------------- prefill (clipboard, from the optional Shortcut) ----------------
 function applyPrefill(text: string) {
-  const p = parsePrefill(text);
-  const set = (id: string, v: number | null) => {
+  applyNumbers(parsePrefill(text), "");
+}
+
+function applyNumbers(p: Prefill, lead: string) {
+  const set = (id: string, v: number | null, cents = false) => {
     const el = $<HTMLInputElement>(id);
-    el.value = v === null ? "" : String(v);
+    el.value = v === null ? "" : cents ? v.toFixed(2) : String(v);
     el.classList.toggle("unverified", v !== null);
   };
   if (kind === "ebt") setKind("single");
-  set("payout", p.payout);
+  set("payout", p.payout, true);
   set("offerMiles", p.miles);
   set("totalMinutes", p.minutes);
   const found = [p.payout, p.miles, p.minutes].filter((x) => x !== null).length;
   unverified = found > 0;
   $("prefill-banner").hidden = false;
+  // With the time estimate on, missing minutes are expected; don't clutter the banner with it.
+  const notes = p.notes.filter((n) => !(settings.estimateTime && /^No minutes/.test(n)));
+  const missed = [p.payout === null && "pay", p.miles === null && "miles"].filter(Boolean);
   $("prefill-notes").textContent =
-    (found ? ` Filled ${found} of 3 numbers (highlighted).` : " No numbers found. Type them in.") + (p.notes.length ? " " + p.notes.join(" ") : "");
+    lead +
+    (!found ? " No numbers found. Type them in." : missed.length ? ` Couldn't find ${missed.join(" or ")}: type it.` : "") +
+    (notes.length ? " " + notes.join(" ") : "");
   if (!found) unverified = false;
   recompute();
 }
@@ -254,20 +264,63 @@ function applyPrefill(text: string) {
 function endPrefill() {
   unverified = false;
   $("prefill-banner").hidden = true;
+  $("prefill-notes").textContent = "";
   document.querySelectorAll("input.unverified").forEach((el) => el.classList.remove("unverified"));
 }
 
-async function pasteNumbers() {
-  let text = "";
+function bannerMessage(msg: string) {
+  $("prefill-banner").hidden = false;
+  $("prefill-notes").textContent = " " + msg;
+}
+
+let ocrBusy = false;
+async function runOcr(blob: Blob) {
+  if (ocrBusy) return;
+  ocrBusy = true;
+  document.querySelectorAll<HTMLButtonElement>(".shot").forEach((b) => (b.disabled = true));
+  endPrefill();
+  bannerMessage("Reading the screenshot on this phone…");
   try {
-    text = await navigator.clipboard.readText();
+    const r = await readOfferImage(blob);
+    applyNumbers(r, ` Read on this phone (${(r.ms / 1000).toFixed(1)} s), picture discarded.`);
   } catch {
-    $("prefill-banner").hidden = false;
-    $("prefill-notes").textContent = " Couldn't read the clipboard. Type the numbers instead.";
-    return;
+    bannerMessage("Couldn't read that picture here (the reader needs one online use first). Type the numbers instead.");
+  } finally {
+    ocrBusy = false;
+    document.querySelectorAll<HTMLButtonElement>(".shot").forEach((b) => (b.disabled = false));
   }
-  applyPrefill(text);
-  text = ""; // drop the source text; only numbers were kept
+}
+
+/** Paste: an image on the clipboard (iOS screenshot, then Copy and Delete) is read on-device; text is parsed for numbers. */
+async function pasteFromClipboard() {
+  warmUp().catch(() => {});
+  try {
+    if (navigator.clipboard && "read" in navigator.clipboard) {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const type = item.types.find((t) => t.startsWith("image/"));
+        if (type) {
+          await runOcr(await item.getType(type));
+          return;
+        }
+      }
+      for (const item of items) {
+        if (item.types.includes("text/plain")) {
+          let text = await (await item.getType("text/plain")).text();
+          applyPrefill(text);
+          text = "";
+          return;
+        }
+      }
+      bannerMessage("Nothing to paste. Take a screenshot, tap its thumbnail, then Done › Copy and Delete.");
+      return;
+    }
+    let text = await (navigator.clipboard as Clipboard).readText();
+    applyPrefill(text);
+    text = "";
+  } catch {
+    bannerMessage("Couldn't read the clipboard. Use Choose screenshot or type the numbers.");
+  }
 }
 
 /** URL-fragment prefill (#pay=..&mi=..&min=..). Fragments never reach the server. Cleared immediately. */
@@ -459,7 +512,17 @@ function init() {
   document.querySelectorAll<HTMLButtonElement>(".tile").forEach((b) => b.addEventListener("click", () => selectTile(b.dataset.tile as Tile)));
   document.querySelectorAll<HTMLButtonElement>("#keypad [data-key]").forEach((b) => b.addEventListener("click", () => pressKey(b.dataset.key!)));
   $("rule").addEventListener("click", () => showTab("chart"));
-  $("paste-numbers").addEventListener("click", pasteNumbers);
+  $("paste-shot").addEventListener("click", pasteFromClipboard);
+  $("pick-shot").addEventListener("click", () => {
+    warmUp().catch(() => {}); // load the reader while the photo picker is open
+    $<HTMLInputElement>("shot-file").click();
+  });
+  $<HTMLInputElement>("shot-file").addEventListener("change", (e) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = ""; // don't hold on to the file
+    if (file) runOcr(file);
+  });
   $("prefill-ok").addEventListener("click", () => { endPrefill(); recompute(); });
   $("prefill-cancel").addEventListener("click", clearOffer);
 

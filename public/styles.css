@@ -112,3 +112,14 @@ button { touch-action: manipulation; -webkit-user-select: none; user-select: non
 #chart-table td:nth-child(3) { font-size: 18px; }
 .tabbar { grid-template-columns: repeat(4, 1fr); }
 @media (max-height: 700px) { .keypad button { min-height: 48px; } .tile { min-height: 66px; } .tile-val { font-size: 28px; } }
+.shot-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.shot-row .btn { min-height: 44px; font-size: 15px; padding: 0 6px; }
+.btn:disabled { opacity: .5; }
+.rule { min-height: 40px; padding: 6px 12px; }
+.rule strong { font-size: 16px; white-space: nowrap; }
+@media (max-height: 700px) {
+  .seg button { min-height: 34px; } .seg { margin-bottom: 6px; }
+  .keypad button { min-height: 46px; font-size: 24px; } .keypad { gap: 5px; }
+  .qv { min-height: 50px; padding: 6px 12px; } #qv-verdict { font-size: 24px; }
+  .tile { min-height: 62px; }
+}
