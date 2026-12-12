@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1115">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Dash Coach">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>Dash Profit Coach</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <h1>Dash Profit Coach</h1>
+    <span id="offline-badge" class="badge" hidden>Offline</span>
+  </header>
+
+  <main>
+    <!-- ================= OFFER ================= -->
+    <section id="tab-offer" class="tab" aria-label="Offer calculator">
+      <div class="seg" role="radiogroup" aria-label="Offer type" id="kind-seg">
+        <button type="button" role="radio" data-kind="single" aria-checked="true">Offer</button>
+        <button type="button" role="radio" data-kind="stack" aria-checked="false">Stack</button>
+        <button type="button" role="radio" data-kind="addon" aria-checked="false">Add-on</button>
+        <button type="button" role="radio" data-kind="ebt" aria-checked="false">By Time</button>
+      </div>
+
+      <div id="prefill-banner" class="banner warn" hidden>
+        <strong>Check these against the Dasher app.</strong>
+        <span id="prefill-notes"></span>
+        <div class="row">
+          <button type="button" id="prefill-ok" class="btn primary">Numbers match</button>
+          <button type="button" id="prefill-cancel" class="btn">Discard</button>
+        </div>
+      </div>
+
+      <form id="offer-form" autocomplete="off" novalidate>
+        <div class="grid3">
+          <label class="field big" data-show="single stack addon">
+            <span data-label-single="Payout $" data-label-stack="Total pay $" data-label-addon="Extra pay $">Payout $</span>
+            <input id="payout" name="payout" inputmode="decimal" enterkeyhint="next" placeholder="—">
+          </label>
+          <label class="field big" data-show="ebt">
+            <span>Rate $/active hr</span>
+            <input id="ebtRate" name="ebtRate" inputmode="decimal" enterkeyhint="next" placeholder="—">
+          </label>
+          <label class="field big">
+            <span data-label-single="Offer miles" data-label-stack="Total miles" data-label-addon="Extra miles" data-label-ebt="Offer miles">Offer miles</span>
+            <input id="offerMiles" name="offerMiles" inputmode="decimal" enterkeyhint="next" placeholder="—">
+          </label>
+          <label class="field big">
+            <span data-label-single="Total min" data-label-stack="Trip min" data-label-addon="Extra min" data-label-ebt="Total min">Total min</span>
+            <input id="totalMinutes" name="totalMinutes" inputmode="decimal" enterkeyhint="next" placeholder="—">
+          </label>
+        </div>
+
+        <div class="grid3" data-show="ebt">
+          <label class="field">
+            <span>Active min (est.)</span>
+            <input id="ebtActive" name="ebtActive" inputmode="decimal" placeholder="—">
+          </label>
+          <label class="field">
+            <span>Known tips $</span>
+            <input id="ebtTips" name="ebtTips" inputmode="decimal" placeholder="none">
+          </label>
+        </div>
+
+        <div class="grid3">
+          <label class="field">
+            <span>Added miles <small>not in offer</small></span>
+            <input id="addedMiles" name="addedMiles" inputmode="decimal" placeholder="none">
+          </label>
+          <label class="field">
+            <span>Tolls / parking $</span>
+            <input id="tolls" name="tolls" inputmode="decimal" placeholder="none">
+          </label>
+          <label class="field" data-show="stack">
+            <span># orders</span>
+            <input id="stackCount" name="stackCount" inputmode="numeric" placeholder="2">
+          </label>
+        </div>
+
+        <details id="breakdown">
+          <summary>Time breakdown <small id="breakdown-sum">(optional; used if Total min is blank)</small></summary>
+          <div class="grid3">
+            <label class="field"><span>Driving min</span><input id="bd-driving" inputmode="decimal" placeholder="—"></label>
+            <label class="field"><span>Pickup wait</span><input id="bd-pickupWait" inputmode="decimal" placeholder="—"></label>
+            <label class="field"><span>Shopping</span><input id="bd-shopping" inputmode="decimal" placeholder="—"></label>
+            <label class="field"><span>Drop-off</span><input id="bd-dropoff" inputmode="decimal" placeholder="—"></label>
+            <label class="field"><span>Repositioning</span><input id="bd-repositioning" inputmode="decimal" placeholder="—"></label>
+          </div>
+          <p class="hint">Count each minute once. Driving = time on the road for the offer miles; repositioning = getting back to your zone.</p>
+        </details>
+
+        <div class="row">
+          <button type="button" id="clear-offer" class="btn">Clear</button>
+          <button type="button" id="paste-numbers" class="btn">Paste numbers</button>
+        </div>
+      </form>
+
+      <div id="result" class="result needs" aria-live="polite">
+        <div class="verdict" id="verdict">NEEDS INPUT</div>
+        <p class="reason" id="reason">Enter payout, offer miles and total minutes.</p>
+        <dl class="kv" id="kv"></dl>
+        <table class="wait" id="wait" hidden>
+          <thead><tr><th>If it takes</th><th>Profit/hr</th><th>Min pay</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <ul class="warnings" id="warnings"></ul>
+        <ul class="notes" id="notes"></ul>
+      </div>
+      <p class="hint center">Score only. You decide in the Dasher app.</p>
+    </section>
+
+    <!-- ================= SHIFTS ================= -->
+    <section id="tab-shifts" class="tab" hidden aria-label="Shift log">
+      <div class="card" id="week-card"></div>
+
+      <details class="card" id="shift-form-wrap">
+        <summary><strong>+ Log a shift</strong></summary>
+        <form id="shift-form" autocomplete="off" novalidate>
+          <div class="grid2">
+            <label class="field"><span>Date</span><input id="s-date" type="date"></label>
+            <label class="field"><span>Zone</span><input id="s-zone" list="zones" placeholder="Roswell"></label>
+            <label class="field"><span>Daypart</span><select id="s-daypart"></select></label>
+            <label class="field"><span>Mode</span><select id="s-mode"></select></label>
+            <label class="field"><span>Online hours</span><input id="s-online-h" inputmode="numeric" placeholder="0"></label>
+            <label class="field"><span>+ minutes</span><input id="s-online-m" inputmode="numeric" placeholder="0"></label>
+            <label class="field"><span>Active min <small>if known</small></span><input id="s-active" inputmode="decimal" placeholder="unknown"></label>
+            <label class="field"><span>Gross payout $</span><input id="s-gross" inputmode="decimal" placeholder="—"></label>
+            <label class="field"><span>Odometer start</span><input id="s-odo-start" inputmode="decimal" placeholder="—"></label>
+            <label class="field"><span>Odometer end</span><input id="s-odo-end" inputmode="decimal" placeholder="—"></label>
+            <label class="field"><span>Miles <small>if no odometer</small></span><input id="s-miles" inputmode="decimal" placeholder="—"></label>
+            <label class="field"><span>Tolls / parking $</span><input id="s-tolls" inputmode="decimal" placeholder="none"></label>
+            <label class="field"><span>Merchant wait min</span><input id="s-wait" inputmode="decimal" placeholder="optional"></label>
+            <label class="field"><span>Merchant <small>optional</small></span><input id="s-merchant" placeholder="optional"></label>
+          </div>
+          <datalist id="zones">
+            <option value="Roswell"></option>
+            <option value="Alpharetta"></option>
+          </datalist>
+          <p class="hint">No customer names or addresses. Merchant is saved only if you type it.</p>
+          <ul class="warnings" id="shift-errors"></ul>
+          <div class="row"><button type="button" id="save-shift" class="btn primary">Save shift</button></div>
+        </form>
+      </details>
+
+      <div class="card">
+        <h2>All shifts</h2>
+        <div id="overall"></div>
+      </div>
+      <div class="card">
+        <h2>By zone</h2>
+        <div id="by-zone"></div>
+      </div>
+      <div class="card">
+        <h2>By daypart</h2>
+        <div id="by-daypart"></div>
+      </div>
+      <div class="card">
+        <h2>Shifts</h2>
+        <div id="shift-list"></div>
+        <div class="row"><button type="button" id="export-csv" class="btn">Export CSV</button></div>
+      </div>
+    </section>
+
+    <!-- ================= SETTINGS ================= -->
+    <section id="tab-settings" class="tab" hidden aria-label="Settings">
+      <form id="settings-form" class="card" autocomplete="off" novalidate>
+        <h2>Thresholds</h2>
+        <p class="hint">Only you change these. The app never adjusts them.</p>
+        <div class="grid2">
+          <label class="field"><span>Profit target $/hr</span><input id="set-hourlyTarget" inputmode="decimal"></label>
+          <label class="field"><span>Minimum offer $</span><input id="set-minOffer" inputmode="decimal"></label>
+          <label class="field">
+            <span>Vehicle cost $/mi <em id="cpm-badge" class="badge warn">placeholder</em></span>
+            <input id="set-costPerMile" inputmode="decimal">
+          </label>
+          <label class="field"><span>Borderline margin $/hr</span><input id="set-borderlineMargin" inputmode="decimal"></label>
+          <label class="field"><span>Weekly goal $ <small>after vehicle cost, before taxes</small></span><input id="set-weeklyGoal" inputmode="decimal"></label>
+        </div>
+        <label class="check"><input type="checkbox" id="set-costPerMileConfirmed"> This $/mi is my real measured cost (fuel, maintenance, tires, depreciation, insurance share)</label>
+        <p class="hint">$0.45/mi is a starting placeholder, not your Silverado's actual cost.</p>
+        <ul class="warnings" id="settings-errors"></ul>
+      </form>
+
+      <div class="card">
+        <h2>Privacy</h2>
+        <ul class="plain">
+          <li>Everything stays on this phone (browser local storage). No account, no server, no analytics.</li>
+          <li>The app never opens, uploads or keeps screenshots. “Paste numbers” reads the clipboard only when you tap it, keeps payout/miles/minutes, and drops the rest.</li>
+          <li>No customer names or addresses are stored. Merchant is stored only if you type it.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>Dasher integration</h2>
+        <p><strong>Disabled.</strong> No official, authorized API for Dasher offers has been confirmed. This app never logs in, scrapes, or taps Accept/Decline. You decide in the Dasher app.</p>
+      </div>
+      <div class="card">
+        <h2>Data</h2>
+        <div class="row">
+          <button type="button" id="reset-settings" class="btn">Reset thresholds</button>
+          <button type="button" id="wipe-all" class="btn danger">Delete all data</button>
+        </div>
+        <p class="hint" id="version"></p>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="Sections">
+    <button type="button" data-tab="offer" aria-current="page">Offer</button>
+    <button type="button" data-tab="shifts">Shifts</button>
+    <button type="button" data-tab="settings">Settings</button>
+  </nav>
+</body>
+</html>

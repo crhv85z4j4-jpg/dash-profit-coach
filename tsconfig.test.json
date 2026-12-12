@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist-test",
+    "types": ["node"]
+  },
+  "include": ["src/calc.ts", "src/shifts.ts", "src/prefill.ts", "src/format.ts", "tests/**/*.ts"]
+}
