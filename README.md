@@ -84,14 +84,20 @@ On iPhone, the CSV opens a download prompt; it saves to Files › Downloads. Bac
 
 Offline support (a service worker) and Add to Home Screen need HTTPS. Pick one of these free options:
 
-**Option A: GitHub Pages** (the workflow is included at `.github/workflows/pages.yml`)
-1. Create a GitHub repository and push this folder to the `main` branch. On a free GitHub plan, Pages requires a **public** repository. Only the code is public; your shift data never leaves your phone.
-2. In the repository, go to Settings › Pages › Build and deployment › Source and choose **GitHub Actions**.
-3. The workflow runs the tests and publishes `dist/`. Your app is at `https://<your-user>.github.io/<repo>/`.
+**Option A: Cloudflare Pages** (free; the GitHub repository can stay private)
+1. Sign up or log in at dash.cloudflare.com.
+2. Open **Workers & Pages**, tap **Create**, choose the **Pages** tab, then **Import an existing Git repository** (some versions say **Connect to Git**).
+3. Connect GitHub. When GitHub asks which repositories Cloudflare may access, choose **Only select repositories** and pick `dash-profit-coach`.
+4. Build settings: Framework preset **None**, build command `npm run build`, build output directory `dist`. Under environment variables, add `NODE_VERSION` = `22`.
+5. Tap **Save and Deploy**. The app is served at `https://dash-profit-coach.pages.dev/`, or a similar name if that one is taken. Every push to `main` redeploys automatically.
 
-**Option B: Cloudflare Pages** (works with a private repository)
-Connect the repository with build command `npm run build` and output directory `dist`.
-Or run `npm run build` and drag the `dist/` folder into Cloudflare Pages "Direct Upload" (Netlify Drop works the same way).
+The code stays private. The site itself can be opened by anyone with the link, but it holds no data: your settings and shifts live only on your phone.
+
+**Option B: GitHub Pages.** This needs a public repository on the free plan. Add a Pages deploy workflow (`actions/upload-pages-artifact` with `path: dist`, then `actions/deploy-pages`), and set Settings › Pages › Source to GitHub Actions.
+
+**Option C: one-off upload.** Run `npm run build` and drag the `dist/` folder into Cloudflare Pages "Direct Upload" or Netlify Drop. This needs a computer.
+
+The `.github/workflows/test.yml` workflow runs the unit tests on every push.
 
 All paths in the app are relative, so it works under a sub-path such as `/repo/`.
 
