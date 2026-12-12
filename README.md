@@ -11,8 +11,8 @@ Requires Node.js 18+ (tested on 22).
 ```bash
 npm install
 npm start          # builds, then serves http://localhost:8080/
-npm test           # build + 26 unit tests (offer math, shift log, CSV, prefill parser)
-npm run test:e2e   # 6 browser tests: UI, mobile layout, offline, shift log, settings, prefill
+npm test           # build + 29 unit tests (offer math, shift log, CSV, prefill parser)
+npm run test:e2e   # 7 browser tests: UI, mobile layout, offline, shift log, settings, prefill
 ```
 
 `npm run test:e2e` needs Playwright with Chromium. If you don't have it:
@@ -28,8 +28,20 @@ The browser tests save screenshots to `screenshots/`.
 | Vehicle cost | $0.45/mi | **Placeholder, not your Silverado's actual cost.** It's marked "placeholder" everywhere until you tick "This is my real measured cost" |
 | Borderline margin | $3/hr | Profit/hr within this amount below target = BORDERLINE |
 | Weekly goal | $500 | Net after vehicle cost, before taxes |
+| Time estimate | 10 min + 2 min/mi | **Starting guess.** Used only when you leave Minutes blank, and always labeled as an estimate |
 
 The app never changes these on its own.
+
+## Fast use with a one-minute offer timer
+
+- **Pay rule** (top of the Offer screen): for example "Need $4.17 + $1.29/mi · min $6", worked out from your settings. Multiply the offer's miles by the per-mile figure and add the fixed part; you often won't need to type anything. Both parts are rounded up, so the rule is never below the exact minimum.
+- **Chart tab:** the minimum pay for 1–20 miles, plus a column for a 10-minute-longer trip.
+- **Two-number keypad:** tap the pay digits (for example 9 . 5 0); it jumps to Miles by itself after two decimals. Then tap the miles digits (8 . 2). That's about 7 taps, and the iOS keyboard never opens.
+  - Minutes are **estimated** as 10 min + 2 min/mi (shown as "≈26", labeled "Min (est.)", with a note in the result). Tap the Minutes tile to type your own if you expect a wait.
+  - Tapping a tile replaces its value. **Clear** resets everything for the next offer.
+- **More inputs** (below the result) holds added miles, tolls/parking, time breakdown, Earn by Time details and the Shortcut paste button.
+
+The 10 min and 2 min/mi time-estimate values are starting guesses. Tune them in Settings › Time estimate by comparing with your real trips, or turn the estimate off to require typed minutes.
 
 ## Offer math
 
@@ -47,7 +59,7 @@ The app never changes these on its own.
 
 The result shows the reason, the minimum payout you'd need, and profit/hr and minimum payout if the trip takes **+5 or +10 minutes** longer.
 
-- **Blank is not zero.** Blank payout, miles or time gives NEEDS INPUT. Blank added miles or tolls are listed as "none entered" in the notes.
+- **Blank is not zero.** Blank payout or miles gives NEEDS INPUT. Blank time uses the labeled estimate (or gives NEEDS INPUT if you turn the estimate off). Blank added miles or tolls are listed as "none entered" in the notes.
 - **Time breakdown** (driving, pickup wait, shopping, drop-off, repositioning) is optional. It's used when Total min is blank. If you fill both and they disagree, you get a warning and Total is used, so no minute is counted twice.
 - **Stack:** enter the combined pay, combined miles and minutes for the whole trip. It's scored as one trip.
 - **Add-on:** enter only the extra pay, extra miles and extra minutes.

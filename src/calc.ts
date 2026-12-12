@@ -18,6 +18,12 @@ export interface Settings {
   borderlineMargin: number;
   /** Weekly profit goal (after vehicle cost, before taxes). */
   weeklyGoal: number;
+  /** When total minutes are blank, estimate them from miles (labeled as an estimate). */
+  estimateTime: boolean;
+  /** Estimate: fixed minutes per trip (pickup wait, parking, drop-off). Starting guess. */
+  baseMinutes: number;
+  /** Estimate: driving minutes per mile. Starting guess (2.0 ≈ 30 mph). */
+  minutesPerMile: number;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
@@ -27,6 +33,9 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   costPerMileConfirmed: false,
   borderlineMargin: 3,
   weeklyGoal: 500,
+  estimateTime: true,
+  baseMinutes: 10,
+  minutesPerMile: 2,
 });
 
 /** Minutes split so time is not counted twice. Each is optional. */
@@ -88,7 +97,7 @@ export interface OfferResult {
   cost?: number;
   profit?: number;
   totalMinutes?: number;
-  timeSource?: "total" | "breakdown";
+  timeSource?: "total" | "breakdown" | "estimate";
   profitPerHour?: number;
   minPayout?: number;
   /** How far payout is above (+) or below (-) the minimum payout. */
@@ -141,6 +150,8 @@ export function validateSettings(s: Settings): string[] {
   if (!isEntered(s.costPerMile) || s.costPerMile < 0) errs.push("Cost per mile must be 0 or more.");
   if (!isEntered(s.borderlineMargin) || s.borderlineMargin < 0) errs.push("Borderline margin must be 0 or more.");
   if (!isEntered(s.weeklyGoal) || s.weeklyGoal < 0) errs.push("Weekly goal must be 0 or more.");
+  if (!isEntered(s.baseMinutes) || s.baseMinutes < 0) errs.push("Base minutes must be 0 or more.");
+  if (!isEntered(s.minutesPerMile) || s.minutesPerMile < 0) errs.push("Minutes per mile must be 0 or more.");
   return errs;
 }
 
@@ -161,7 +172,7 @@ export function scoreOffer(input: OfferInput, s: Settings): OfferResult {
   // ---- time ----
   const fromBreakdown = breakdownTotal(input.breakdown);
   let minutes: number | null = null;
-  let timeSource: "total" | "breakdown" | undefined;
+  let timeSource: "total" | "breakdown" | "estimate" | undefined;
   if (isEntered(input.totalMinutes)) {
     minutes = input.totalMinutes;
     timeSource = "total";
@@ -174,6 +185,16 @@ export function scoreOffer(input: OfferInput, s: Settings): OfferResult {
     minutes = fromBreakdown;
     timeSource = "breakdown";
     notes.push(`Total time ${fmtMin(fromBreakdown)} comes from the breakdown.`);
+  } else if (s.estimateTime) {
+    if (isEntered(input.offerMiles)) {
+      const miles = input.offerMiles + (isEntered(input.addedMiles) ? input.addedMiles : 0);
+      minutes = estimateMinutes(miles, s);
+      timeSource = "estimate";
+      notes.push(
+        `Time is an ESTIMATE: ${fmtMin(s.baseMinutes)} + ${s.minutesPerMile} min/mi × ${round1(miles)} mi = ${fmtMin(minutes)}. Type your own minutes if you expect a wait.`,
+      );
+    }
+    // if miles are missing, "offer miles" is reported below; time follows from it
   } else {
     missing.push(isAddon ? "extra minutes" : "total minutes");
   }
@@ -332,8 +353,52 @@ export function combineStack(parts: { payout?: number | null; miles?: number | n
   };
 }
 
+/** Estimated minutes for a trip: base + minutes-per-mile × miles. */
+export function estimateMinutes(miles: number, s: Settings): number {
+  return s.baseMinutes + s.minutesPerMile * miles;
+}
+
+/**
+ * A rule you can do in your head: minimum pay ≈ fixed + perMile × miles (never under the minimum offer).
+ * Exact for the time estimate, because both cost and estimated time are linear in miles.
+ * Both parts are rounded UP to the cent so the rule never undershoots.
+ */
+export function quickRule(s: Settings): { fixed: number; perMile: number; floor: number } {
+  return {
+    fixed: ceilCents((s.hourlyTarget * s.baseMinutes) / 60),
+    perMile: ceilCents(s.costPerMile + (s.hourlyTarget * s.minutesPerMile) / 60),
+    floor: s.minOffer,
+  };
+}
+
+export interface ChartRow {
+  miles: number;
+  minutes: number;
+  minPayout: number;
+  /** Minimum payout if the trip runs 10 minutes longer than the estimate. */
+  minPayoutPlus10: number;
+}
+
+/** Minimum payout by mileage using the time estimate. */
+export function payChart(s: Settings, miles: number[] = Array.from({ length: 20 }, (_, i) => i + 1)): ChartRow[] {
+  return miles.map((mi) => {
+    const minutes = estimateMinutes(mi, s);
+    const cost = mi * s.costPerMile;
+    return {
+      miles: mi,
+      minutes,
+      minPayout: minimumPayout(cost, minutes, s),
+      minPayoutPlus10: minimumPayout(cost, minutes + 10, s),
+    };
+  });
+}
+
+function round1(x: number): string {
+  return Number.isInteger(x) ? String(x) : x.toFixed(1);
+}
+
 function fmtMin(m: number): string {
-  return `${Number.isInteger(m) ? m : m.toFixed(1)} min`;
+  return `${round1(m)} min`;
 }
 
 function joinList(xs: string[]): string {

@@ -20,8 +20,8 @@ export function loadSettings(): Settings {
   const out: Settings = { ...DEFAULT_SETTINGS };
   for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
     const v = saved[k];
-    if (k === "costPerMileConfirmed") {
-      if (typeof v === "boolean") out.costPerMileConfirmed = v;
+    if (typeof DEFAULT_SETTINGS[k] === "boolean") {
+      if (typeof v === "boolean") (out as unknown as Record<string, boolean>)[k] = v;
     } else if (isEntered(v as number) && (v as number) >= 0) {
       (out as unknown as Record<string, number>)[k] = v as number;
     }

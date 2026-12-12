@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_SETTINGS, ceilCents, combineStack, minimumPayout, scoreOffer, type Settings } from "../src/calc.js";
+import { DEFAULT_SETTINGS, ceilCents, combineStack, estimateMinutes, minimumPayout, payChart, quickRule, scoreOffer, type Settings } from "../src/calc.js";
 
 const S: Settings = { ...DEFAULT_SETTINGS }; // $25/h, $6 min, $0.45/mi placeholder, $3/h margin
 const near = (a: number | undefined, b: number, eps = 0.005) => {
@@ -13,6 +13,9 @@ test("defaults are $25/h, $6 minimum, $0.45/mi placeholder", () => {
   assert.equal(S.costPerMile, 0.45);
   assert.equal(S.costPerMileConfirmed, false);
   assert.equal(S.weeklyGoal, 500);
+  assert.equal(S.estimateTime, true);
+  assert.equal(S.baseMinutes, 10);
+  assert.equal(S.minutesPerMile, 2);
 });
 
 test("spec case: $9, 8 mi, 25 min at $0.45/mi → $5.40 profit, $12.96/h, $14.02 minimum", () => {
@@ -146,9 +149,13 @@ test("Earn by Time: base from active minutes, only known tips, $/h over total mi
 });
 
 test("missing inputs → NEEDS INPUT, blanks are never silent zeroes", () => {
-  const r = scoreOffer({ kind: "single" }, S);
+  const NOEST = { ...S, estimateTime: false };
+  const r = scoreOffer({ kind: "single" }, NOEST);
   assert.equal(r.verdict, "NEEDS INPUT");
   assert.deepEqual(r.missing, ["total minutes", "payout", "offer miles"]);
+  // with the time estimate on, blank minutes come from miles, so only pay and miles are asked for
+  assert.deepEqual(scoreOffer({ kind: "single" }, S).missing, ["payout", "offer miles"]);
+  assert.equal(scoreOffer({ kind: "single", payout: 9, offerMiles: 8 }, NOEST).verdict, "NEEDS INPUT");
   assert.equal(r.profitPerHour, undefined);
   assert.equal(r.minPayout, undefined);
   const noMiles = scoreOffer({ kind: "single", payout: 9, totalMinutes: 25 }, S);
@@ -183,4 +190,45 @@ test("TAKE exactly at the minimum payout", () => {
   assert.equal(r.verdict, "TAKE");
   const under = scoreOffer({ kind: "single", payout: 14.01, offerMiles: 8, totalMinutes: 25 }, S);
   assert.equal(under.verdict, "BORDERLINE"); // 24.98/h
+});
+
+test("time estimate: blank minutes → 10 + 2 min/mi, clearly labeled", () => {
+  assert.equal(estimateMinutes(8, S), 26);
+  const r = scoreOffer({ kind: "single", payout: 9, offerMiles: 8 }, S);
+  assert.equal(r.timeSource, "estimate");
+  assert.equal(r.totalMinutes, 26);
+  assert.equal(r.minPayout, ceilCents(3.6 + 25 * 26 / 60)); // 14.44
+  assert.equal(r.minPayout, 14.44);
+  assert.ok(r.notes.some((n) => /ESTIMATE/.test(n)));
+  // added miles count toward the estimate too
+  assert.equal(scoreOffer({ kind: "single", payout: 9, offerMiles: 8, addedMiles: 3 }, S).totalMinutes, 32);
+  // typed minutes always win over the estimate
+  assert.equal(scoreOffer({ kind: "single", payout: 9, offerMiles: 8, totalMinutes: 25 }, S).timeSource, "total");
+  // breakdown beats the estimate as well
+  assert.equal(scoreOffer({ kind: "single", payout: 9, offerMiles: 8, breakdown: { pickupWait: 20, driving: 16 } }, S).totalMinutes, 36);
+});
+
+test("quick rule: fixed + per mile, rounded up, matches or beats the exact minimum", () => {
+  const q = quickRule(S);
+  assert.equal(q.fixed, 4.17); // 25 × 10/60 = 4.1667
+  assert.equal(q.perMile, 1.29); // 0.45 + 25 × 2/60 = 1.2833
+  assert.equal(q.floor, 6);
+  for (const row of payChart(S)) {
+    const rule = Math.max(q.floor, q.fixed + q.perMile * row.miles);
+    assert.ok(rule >= row.minPayout - 1e-9, `rule ${rule} under exact ${row.minPayout} at ${row.miles} mi`);
+    assert.ok(rule - row.minPayout < 0.1 + 0.01 * row.miles, "rule stays close to exact");
+  }
+  const q2 = quickRule({ ...S, hourlyTarget: 30, costPerMile: 0.6, baseMinutes: 12, minutesPerMile: 2.5 });
+  assert.equal(q2.fixed, 6);
+  assert.equal(q2.perMile, 1.85);
+});
+
+test("pay chart: 1–20 miles, $6 floor on short trips, +10 min column", () => {
+  const rows = payChart(S);
+  assert.equal(rows.length, 20);
+  assert.deepEqual(rows[0], { miles: 1, minutes: 12, minPayout: 6, minPayoutPlus10: ceilCents(0.45 + 25 * 22 / 60) });
+  const r8 = rows[7];
+  assert.equal(r8.miles, 8);
+  assert.equal(r8.minPayout, 14.44);
+  assert.equal(r8.minPayoutPlus10, ceilCents(3.6 + 25 * 36 / 60)); // 18.60
 });

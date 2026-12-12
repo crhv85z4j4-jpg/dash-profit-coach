@@ -1,7 +1,7 @@
 // UI wiring. All math lives in calc.ts / shifts.ts.
 
 import {
-  DEFAULT_SETTINGS, isEntered, scoreOffer, validateSettings,
+  DEFAULT_SETTINGS, isEntered, payChart, quickRule, scoreOffer, validateSettings,
   type OfferInput, type OfferKind, type OfferResult, type Settings, type TimeBreakdown,
 } from "./calc.js";
 import {
@@ -11,7 +11,7 @@ import {
 import { parsePrefill } from "./prefill.js";
 import { clearAll, loadSettings, loadShifts, saveSettings, saveShifts } from "./storage.js";
 
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = "1.1.0";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const money = (x: number | null | undefined) => (isEntered(x) ? (x < 0 ? "-$" : "$") + Math.abs(x).toFixed(2) : "—");
@@ -32,12 +32,13 @@ let unverified = false;
 
 // ---------------- tabs ----------------
 function showTab(name: string) {
-  for (const t of ["offer", "shifts", "settings"]) $(`tab-${t}`).hidden = t !== name;
+  for (const t of ["offer", "chart", "shifts", "settings"]) $(`tab-${t}`).hidden = t !== name;
   document.querySelectorAll<HTMLButtonElement>(".tabbar button").forEach((b) => {
     if (b.dataset.tab === name) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   });
   if (name === "shifts") renderShifts();
+  if (name === "chart") renderChart();
   window.scrollTo(0, 0);
 }
 
@@ -55,7 +56,8 @@ function setKind(k: OfferKind) {
   document.querySelectorAll<HTMLElement>("#offer-form [data-show]").forEach((el) => {
     el.hidden = !(el.dataset.show ?? "").split(" ").includes(k);
   });
-  document.querySelectorAll<HTMLElement>("#offer-form [data-label-single]").forEach((el) => {
+  if (k === "ebt") $<HTMLDetailsElement>("more").open = true;
+  document.querySelectorAll<HTMLElement>("#tab-offer [data-label-single]").forEach((el) => {
     const key = `label${k[0].toUpperCase()}${k.slice(1)}` as keyof DOMStringMap;
     el.textContent = el.dataset[key] ?? el.dataset.labelSingle ?? "";
   });
@@ -95,7 +97,7 @@ function recompute() {
   const { input, invalid } = readOffer();
   const bdSum = BD_KEYS.reduce((a, k) => a + (input.breakdown?.[k] ?? 0), 0);
   const anyBd = BD_KEYS.some((k) => isEntered(input.breakdown?.[k]));
-  $("breakdown-sum").textContent = anyBd ? `= ${bdSum} min` : "(optional; used if Total min is blank)";
+  $("breakdown-sum").textContent = anyBd ? `= ${bdSum} min` : "(optional; used if Minutes is blank)";
   let r: OfferResult;
   if (invalid.length) {
     r = { verdict: "NEEDS INPUT", reason: `Not a number: ${invalid.join(", ")}.`, missing: invalid, notes: [], warnings: [] };
@@ -103,6 +105,91 @@ function recompute() {
     r = scoreOffer(input, settings);
   }
   renderResult(r);
+  renderQuick(r);
+}
+
+// ---------------- quick entry: tiles + on-screen keypad ----------------
+type Tile = "pay" | "mi" | "min";
+let activeTile: Tile = "pay";
+/** Next key press replaces the tile's value (set when a tile is selected). */
+let freshTile = true;
+const tileInput = (t: Tile) => (t === "pay" ? (kind === "ebt" ? "ebtRate" : "payout") : t === "mi" ? "offerMiles" : "totalMinutes");
+
+function selectTile(t: Tile) {
+  activeTile = t;
+  freshTile = true;
+  document.querySelectorAll<HTMLButtonElement>(".tile").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tile === t)));
+}
+
+function pressKey(key: string) {
+  if (key === "next") {
+    selectTile(activeTile === "pay" ? "mi" : activeTile === "mi" ? "min" : "pay");
+    return;
+  }
+  const el = $<HTMLInputElement>(tileInput(activeTile));
+  let v = freshTile ? "" : el.value;
+  freshTile = false;
+  if (key === "back") v = v.slice(0, -1);
+  else if (key === ".") { if (!v.includes(".")) v = (v || "0") + "."; }
+  else if (/^\d$/.test(key)) {
+    const dec = v.split(".")[1];
+    if (dec !== undefined && dec.length >= 2) return; // max 2 decimals
+    if (v.replace(".", "").length >= 5) return;
+    v = v === "0" ? key : v + key;
+  }
+  el.value = v;
+  if (el.classList.contains("unverified")) {
+    el.classList.remove("unverified");
+    if (unverified && !document.querySelector("#offer-form input.unverified")) endPrefill();
+  }
+  recompute();
+  // $9.50 typed in full → jump to miles
+  if (activeTile === "pay" && /\.\d{2}$/.test(v)) selectTile("mi");
+}
+
+function renderQuick(r: OfferResult) {
+  const show = (t: Tile, id: string) => {
+    const el = $<HTMLInputElement>(tileInput(t));
+    const tile = document.querySelector<HTMLElement>(`.tile[data-tile="${t}"]`)!;
+    $(id).textContent = el.value === "" ? "—" : el.value;
+    tile.classList.toggle("unverified", el.classList.contains("unverified"));
+  };
+  show("pay", "tile-pay");
+  show("mi", "tile-mi");
+  const minEl = $<HTMLInputElement>("totalMinutes");
+  const minTile = document.querySelector<HTMLElement>('.tile[data-tile="min"]')!;
+  minTile.classList.toggle("unverified", minEl.classList.contains("unverified"));
+  const isEst = minEl.value === "" && r.timeSource === "estimate";
+  minTile.classList.toggle("est", isEst);
+  $("tile-min-label").textContent = isEst ? "Min (est.)" : r.timeSource === "breakdown" && minEl.value === "" ? "Min (split)" : kind === "addon" ? "Extra min" : "Minutes";
+  $("tile-min").textContent = minEl.value !== "" ? minEl.value : r.totalMinutes !== undefined ? `≈${Math.round(r.totalMinutes)}` : "—";
+
+  const qv = $("qv");
+  qv.className = "qv " + ({ TAKE: "take", BORDERLINE: "border", PASS: "pass", "NEEDS INPUT": "needs" } as const)[r.verdict];
+  $("qv-verdict").textContent = r.verdict;
+  $("qv-detail").textContent =
+    r.profitPerHour === undefined
+      ? (r.missing.includes("verification") ? "Check the numbers" : r.missing.length ? `Need ${r.missing[0]}` : "")
+      : `need ${money(r.minPayout)} · ${money(r.profitPerHour)}/hr`;
+}
+
+function renderRule() {
+  const q = quickRule(settings);
+  $("rule-text").textContent = `${money(q.fixed)} + ${money(q.perMile)}/mi · min ${money(q.floor)}`;
+}
+
+function renderChart() {
+  const q = quickRule(settings);
+  $("chart-rule").textContent = `Need at least ${money(q.fixed)} + ${money(q.perMile)} per mile, and never under ${money(q.floor)}.`;
+  const rows = payChart(settings);
+  $<HTMLTableElement>("chart-table").tBodies[0].innerHTML = rows
+    .map((r) => `<tr><td>${r.miles}</td><td>${Math.round(r.minutes)}</td><td><strong>${money(r.minPayout)}</strong></td><td>${money(r.minPayoutPlus10)}</td></tr>`)
+    .join("");
+  $("chart-basis").textContent =
+    `For ${money(settings.hourlyTarget)}/hr profit at ${money(settings.costPerMile)}/mi` +
+    (settings.costPerMileConfirmed ? "" : " (placeholder cost)") +
+    `, with time estimated as ${settings.baseMinutes} min + ${settings.minutesPerMile} min/mi. ` +
+    "Long restaurant waits or added miles back to your zone need more: use the +10 column or the calculator.";
 }
 
 function renderResult(r: OfferResult) {
@@ -123,7 +210,7 @@ function renderResult(r: OfferResult) {
       ["Est. profit", money(r.profit)],
       [payLabel, money(r.payout)],
       [`Vehicle cost (${r.effectiveMiles!.toFixed(1)} mi × ${money(settings.costPerMile)}${isEntered(readOffer().input.tollsParking) ? " + tolls" : ""})`, money(r.cost)],
-      [`Time (${r.timeSource === "breakdown" ? "from breakdown" : "total"})`, `${r.totalMinutes} min`],
+      [`Time (${r.timeSource === "breakdown" ? "from breakdown" : r.timeSource === "estimate" ? "ESTIMATE" : "entered"})`, `${r.totalMinutes} min`],
     ];
     kv.innerHTML = rows.map(([k, v, hl]) => `<dt>${esc(k)}</dt><dd${hl ? ' class="hl"' : ""}>${esc(v)}</dd>`).join("");
     wait.hidden = false;
@@ -139,8 +226,8 @@ function clearOffer() {
   for (const id of OFFER_FIELDS) $<HTMLInputElement>(id).value = "";
   for (const k of BD_KEYS) $<HTMLInputElement>(`bd-${k}`).value = "";
   endPrefill();
+  selectTile("pay");
   recompute();
-  $<HTMLInputElement>(kind === "ebt" ? "ebtRate" : "payout").focus();
 }
 
 // ---------------- prefill (clipboard, from the optional Shortcut) ----------------
@@ -319,12 +406,14 @@ function exportCSV() {
 }
 
 // ---------------- settings ----------------
-const NUM_SETTINGS: (keyof Settings)[] = ["hourlyTarget", "minOffer", "costPerMile", "borderlineMargin", "weeklyGoal"];
+const NUM_SETTINGS: (keyof Settings)[] = ["hourlyTarget", "minOffer", "costPerMile", "borderlineMargin", "weeklyGoal", "baseMinutes", "minutesPerMile"];
 
 function renderSettings() {
   for (const k of NUM_SETTINGS) $<HTMLInputElement>(`set-${k}`).value = String(settings[k]);
   $<HTMLInputElement>("set-costPerMileConfirmed").checked = settings.costPerMileConfirmed;
+  $<HTMLInputElement>("set-estimateTime").checked = settings.estimateTime;
   updateCpmBadge();
+  renderRule();
 }
 
 function updateCpmBadge() {
@@ -343,12 +432,14 @@ function onSettingsInput() {
     else (next as unknown as Record<string, number>)[k] = v;
   }
   next.costPerMileConfirmed = $<HTMLInputElement>("set-costPerMileConfirmed").checked;
+  next.estimateTime = $<HTMLInputElement>("set-estimateTime").checked;
   errs.push(...validateSettings(next));
   $("settings-errors").innerHTML = errs.map((e) => `<li>${esc(e)}</li>`).join("");
   if (errs.length) return; // keep last valid settings
   settings = next;
   saveSettings(settings);
   updateCpmBadge();
+  renderRule();
   recompute();
 }
 
@@ -365,6 +456,9 @@ function init() {
     recompute();
   });
   $("clear-offer").addEventListener("click", clearOffer);
+  document.querySelectorAll<HTMLButtonElement>(".tile").forEach((b) => b.addEventListener("click", () => selectTile(b.dataset.tile as Tile)));
+  document.querySelectorAll<HTMLButtonElement>("#keypad [data-key]").forEach((b) => b.addEventListener("click", () => pressKey(b.dataset.key!)));
+  $("rule").addEventListener("click", () => showTab("chart"));
   $("paste-numbers").addEventListener("click", pasteNumbers);
   $("prefill-ok").addEventListener("click", () => { endPrefill(); recompute(); });
   $("prefill-cancel").addEventListener("click", clearOffer);

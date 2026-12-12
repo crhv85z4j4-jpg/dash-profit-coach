@@ -44,8 +44,16 @@ async function newPage(opts = {}) {
   return { context, page, errors, foreign };
 }
 
+const TILE = { payout: "pay", ebtRate: "pay", offerMiles: "mi", totalMinutes: "min" };
+/** Offer numbers go in through the on-screen keypad (as on the phone); other fields are typed. */
 async function fill(page, values) {
-  for (const [id, v] of Object.entries(values)) await page.fill(`#${id}`, String(v));
+  for (const [id, v] of Object.entries(values)) {
+    if (TILE[id]) {
+      await page.click(`.tile[data-tile="${TILE[id]}"]`);
+      for (const ch of String(v)) await page.click(`#keypad [data-key="${ch}"]`);
+      if (String(v) === "") { await page.click(`#keypad [data-key="back"]`); }
+    } else await page.fill(`#${id}`, String(v));
+  }
 }
 
 test("calculator: spec offer $9 / 8 mi / 25 min", async () => {
@@ -68,8 +76,16 @@ test("calculator: spec offer $9 / 8 mi / 25 min", async () => {
   assert.equal(await page.textContent("#verdict"), "TAKE");
   await fill(page, { totalMinutes: 0 });
   assert.equal(await page.textContent("#verdict"), "NEEDS INPUT");
-  await fill(page, { totalMinutes: "abc" });
-  assert.match(await page.textContent("#reason"), /Not a number/);
+  // quick panel mirrors the result
+  await fill(page, { totalMinutes: 25 });
+  assert.match(await page.textContent("#qv"), /TAKE[\s\S]*need \$14\.02/);
+  // blank minutes → labeled estimate (10 + 2 × 8 = 26 min)
+  await page.click('.tile[data-tile="min"]');
+  await page.click('#keypad [data-key="back"]');
+  assert.equal(await page.textContent("#tile-min"), "≈26");
+  assert.equal(await page.textContent("#tile-min-label"), "Min (est.)");
+  assert.match(await page.textContent("#qv-detail"), /need \$14\.44/);
+  assert.match(await page.textContent("#notes"), /ESTIMATE/);
   await page.click("#clear-offer");
   assert.equal(await page.inputValue("#payout"), "");
   assert.equal(await page.textContent("#verdict"), "NEEDS INPUT");
@@ -91,9 +107,9 @@ test("calculator: spec offer $9 / 8 mi / 25 min", async () => {
 });
 
 test("mobile layout: no sideways scroll, big inputs, iOS zoom-safe font sizes", async () => {
-  for (const width of [320, 375, 390, 430]) {
-    const { context, page } = await newPage({ viewport: { width, height: 800 } });
-    for (const tab of ["offer", "shifts", "settings"]) {
+  for (const [width, height] of [[320, 568], [375, 667], [390, 844], [430, 932]]) {
+    const { context, page } = await newPage({ viewport: { width, height } });
+    for (const tab of ["offer", "chart", "shifts", "settings"]) {
       await page.click(`.tabbar [data-tab="${tab}"]`);
       if (tab === "shifts") await page.click("#shift-form-wrap summary");
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -103,15 +119,21 @@ test("mobile layout: no sideways scroll, big inputs, iOS zoom-safe font sizes", 
       assert.deepEqual(small, [], `inputs under 16px (iOS would zoom) at ${width}px`);
     }
     await page.click('.tabbar [data-tab="offer"]');
-    const h = await page.$eval("#payout", (e) => e.getBoundingClientRect().height);
-    assert.ok(h >= 60, `payout field height ${h}`);
-    const fs = await page.$eval("#payout", (e) => parseFloat(getComputedStyle(e).fontSize));
+    const key = await page.$eval('#keypad [data-key="5"]', (e) => e.getBoundingClientRect());
+    assert.ok(key.height >= 44 && key.width >= 60, `keypad key ${key.width}x${key.height}`);
+    const fs = await page.$eval("#tile-pay", (e) => parseFloat(getComputedStyle(e).fontSize));
     assert.ok(fs >= 26);
-    const mode = await page.$eval("#payout", (e) => e.getAttribute("inputmode"));
-    assert.equal(mode, "decimal");
-    const tabbar = await page.$eval(".tabbar", (e) => e.getBoundingClientRect().bottom);
-    assert.ok(Math.abs(tabbar - 800) < 1);
-    if (width === 375) await page.screenshot({ path: SHOTS + "offer-375.png" });
+    const tabbarBox = await page.$eval(".tabbar", (e) => e.getBoundingClientRect());
+    assert.ok(Math.abs(tabbarBox.bottom - height) < 1);
+    if (height >= 667) {
+      // the whole quick panel (rule, tiles, verdict, keypad) fits above the tab bar without scrolling
+      const bottom = await page.$eval("#keypad", (e) => e.getBoundingClientRect().bottom);
+      assert.ok(bottom <= tabbarBox.top, `keypad bottom ${bottom} hidden behind tab bar at ${width}x${height}`);
+    }
+    if (width === 375) {
+      await fill(page, { payout: "9.50", offerMiles: "8.2" });
+      await page.screenshot({ path: SHOTS + "quick-375x667.png" });
+    }
     await context.close();
   }
 });
@@ -131,14 +153,14 @@ test("offline after first load (service worker)", async () => {
 
   await context.setOffline(true);
   await page.reload();
-  await page.waitForSelector("#payout");
+  await page.waitForSelector("#keypad");
   assert.equal(await page.isVisible("#offline-badge"), true);
   await fill(page, { payout: 9, offerMiles: 8, totalMinutes: 25 });
   assert.match(await page.textContent("#kv"), /\$14\.02/);
   // a fresh tab in the same (offline) profile also opens
   const p2 = await context.newPage();
   await p2.goto(BASE);
-  await p2.fill("#payout", "20");
+  await fill(p2, { payout: 20 });
   assert.equal(await p2.textContent("#verdict"), "NEEDS INPUT");
   await page.screenshot({ path: SHOTS + "offline.png" });
   await context.close();
@@ -223,6 +245,7 @@ test("prefill must be verified before scoring; URL fragment is cleared", async (
   // clipboard path (what the Shortcut fills)
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.evaluate(() => navigator.clipboard.writeText("$11.25\n6.1 mi\n123 Main St\nJane"));
+  await page.click("#more summary");
   await page.click("#paste-numbers");
   await page.waitForFunction(() => document.querySelector("#payout").value === "11.25");
   assert.equal(await page.inputValue("#payout"), "11.25");
@@ -231,5 +254,39 @@ test("prefill must be verified before scoring; URL fragment is cleared", async (
   assert.match(await page.textContent("#prefill-notes"), /No minutes found/);
   const stored = await page.evaluate(() => JSON.stringify(localStorage));
   assert.doesNotMatch(stored, /Main|Jane/);
+  await context.close();
+});
+
+test("fast path: 2 numbers, auto-advance, no iOS keyboard, chart tab", async () => {
+  const { context, page, errors } = await newPage();
+  assert.match(await page.textContent("#rule"), /\$4\.17 \+ \$1\.29\/mi · min \$6\.00/);
+  // 9.50 auto-advances to miles after two decimals; 8 more taps total
+  for (const k of ["9", ".", "5", "0", "8", ".", "2"]) await page.click(`#keypad [data-key="${k}"]`);
+  assert.equal(await page.inputValue("#payout"), "9.50");
+  assert.equal(await page.inputValue("#offerMiles"), "8.2");
+  // 8.2 mi → 26.4 min est., cost 3.69, need 3.69 + 11.00 = 14.69
+  assert.match(await page.textContent("#qv"), /PASS[\s\S]*need \$14\.69/);
+  // no text input got focus, so the iOS keyboard never opens
+  assert.equal(await page.evaluate(() => document.activeElement?.tagName), "BUTTON");
+  // next offer: tapping a tile replaces its value
+  await page.click('.tile[data-tile="pay"]');
+  for (const k of ["1", "6"]) await page.click(`#keypad [data-key="${k}"]`);
+  assert.equal(await page.inputValue("#payout"), "16");
+  assert.match(await page.textContent("#qv"), /TAKE/);
+  await page.click('#keypad [data-key="back"]');
+  assert.equal(await page.inputValue("#payout"), "1");
+  await page.click("#clear-offer");
+  assert.equal(await page.textContent("#tile-pay"), "—");
+  assert.equal(await page.textContent("#tile-mi"), "—");
+  // chart
+  await page.click("#rule");
+  assert.equal(await page.isVisible("#tab-chart"), true);
+  const rows = await page.$$eval("#chart-table tbody tr", (trs) => trs.map((tr) => tr.textContent));
+  assert.equal(rows.length, 20);
+  assert.equal(rows[0], "112$6.00$9.62");
+  assert.equal(rows[7], "826$14.44$18.60");
+  assert.match(await page.textContent("#chart-basis"), /placeholder cost/);
+  await page.screenshot({ path: SHOTS + "chart.png", fullPage: true });
+  assert.deepEqual(errors, []);
   await context.close();
 });

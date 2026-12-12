@@ -34,6 +34,10 @@
         <button type="button" role="radio" data-kind="ebt" aria-checked="false">By Time</button>
       </div>
 
+      <button type="button" id="rule" class="rule" data-goto="chart" aria-label="Pay rule. Open the chart.">
+        Need <strong id="rule-text">—</strong> <span class="rule-link">Chart ›</span>
+      </button>
+
       <div id="prefill-banner" class="banner warn" hidden>
         <strong>Check these against the Dasher app.</strong>
         <span id="prefill-notes"></span>
@@ -43,26 +47,51 @@
         </div>
       </div>
 
-      <form id="offer-form" autocomplete="off" novalidate>
-        <div class="grid3">
-          <label class="field big" data-show="single stack addon">
-            <span data-label-single="Payout $" data-label-stack="Total pay $" data-label-addon="Extra pay $">Payout $</span>
-            <input id="payout" name="payout" inputmode="decimal" enterkeyhint="next" placeholder="—">
-          </label>
-          <label class="field big" data-show="ebt">
-            <span>Rate $/active hr</span>
-            <input id="ebtRate" name="ebtRate" inputmode="decimal" enterkeyhint="next" placeholder="—">
-          </label>
-          <label class="field big">
-            <span data-label-single="Offer miles" data-label-stack="Total miles" data-label-addon="Extra miles" data-label-ebt="Offer miles">Offer miles</span>
-            <input id="offerMiles" name="offerMiles" inputmode="decimal" enterkeyhint="next" placeholder="—">
-          </label>
-          <label class="field big">
-            <span data-label-single="Total min" data-label-stack="Trip min" data-label-addon="Extra min" data-label-ebt="Total min">Total min</span>
-            <input id="totalMinutes" name="totalMinutes" inputmode="decimal" enterkeyhint="next" placeholder="—">
-          </label>
-        </div>
+      <div class="tiles" role="group" aria-label="Offer numbers">
+        <button type="button" class="tile" data-tile="pay" aria-pressed="true">
+          <span class="tile-label" data-label-single="Pay $" data-label-stack="Total pay $" data-label-addon="Extra pay $" data-label-ebt="Rate $/hr">Pay $</span>
+          <span class="tile-val" id="tile-pay">—</span>
+        </button>
+        <button type="button" class="tile" data-tile="mi" aria-pressed="false">
+          <span class="tile-label" data-label-single="Miles" data-label-stack="Total mi" data-label-addon="Extra mi" data-label-ebt="Miles">Miles</span>
+          <span class="tile-val" id="tile-mi">—</span>
+        </button>
+        <button type="button" class="tile" data-tile="min" aria-pressed="false">
+          <span class="tile-label" id="tile-min-label">Minutes</span>
+          <span class="tile-val" id="tile-min">—</span>
+        </button>
+      </div>
 
+      <div id="qv" class="qv needs" aria-live="polite">
+        <span id="qv-verdict">NEEDS INPUT</span>
+        <span id="qv-detail">Tap pay, then miles</span>
+      </div>
+
+      <div class="keypad" id="keypad" aria-label="Number pad">
+        <button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button>
+        <button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button>
+        <button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button>
+        <button type="button" data-key=".">.</button><button type="button" data-key="0">0</button><button type="button" data-key="back" aria-label="Delete">⌫</button>
+        <button type="button" class="kp-clear" id="clear-offer">Clear</button>
+        <button type="button" class="kp-next" data-key="next">Next ›</button>
+      </div>
+
+      <div id="result" class="result needs" aria-live="polite">
+        <div class="verdict" id="verdict">NEEDS INPUT</div>
+        <p class="reason" id="reason">Enter pay and miles.</p>
+        <dl class="kv" id="kv"></dl>
+        <table class="wait" id="wait" hidden>
+          <thead><tr><th>If it takes</th><th>Profit/hr</th><th>Min pay</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <ul class="warnings" id="warnings"></ul>
+        <ul class="notes" id="notes"></ul>
+      </div>
+      <form id="offer-form" autocomplete="off" novalidate>
+        <input type="hidden" id="payout"><input type="hidden" id="ebtRate">
+        <input type="hidden" id="offerMiles"><input type="hidden" id="totalMinutes">
+        <details id="more">
+          <summary>More inputs <small>added miles, tolls, time breakdown, By Time</small></summary>
         <div class="grid3" data-show="ebt">
           <label class="field">
             <span>Active min (est.)</span>
@@ -90,7 +119,7 @@
         </div>
 
         <details id="breakdown">
-          <summary>Time breakdown <small id="breakdown-sum">(optional; used if Total min is blank)</small></summary>
+          <summary>Time breakdown <small id="breakdown-sum">(optional; used if Minutes is blank)</small></summary>
           <div class="grid3">
             <label class="field"><span>Driving min</span><input id="bd-driving" inputmode="decimal" placeholder="—"></label>
             <label class="field"><span>Pickup wait</span><input id="bd-pickupWait" inputmode="decimal" placeholder="—"></label>
@@ -101,24 +130,26 @@
           <p class="hint">Count each minute once. Driving = time on the road for the offer miles; repositioning = getting back to your zone.</p>
         </details>
 
-        <div class="row">
-          <button type="button" id="clear-offer" class="btn">Clear</button>
-          <button type="button" id="paste-numbers" class="btn">Paste numbers</button>
-        </div>
+          <div class="row">
+            <button type="button" id="paste-numbers" class="btn">Paste numbers (Shortcut)</button>
+          </div>
+        </details>
       </form>
 
-      <div id="result" class="result needs" aria-live="polite">
-        <div class="verdict" id="verdict">NEEDS INPUT</div>
-        <p class="reason" id="reason">Enter payout, offer miles and total minutes.</p>
-        <dl class="kv" id="kv"></dl>
-        <table class="wait" id="wait" hidden>
-          <thead><tr><th>If it takes</th><th>Profit/hr</th><th>Min pay</th></tr></thead>
-          <tbody></tbody>
-        </table>
-        <ul class="warnings" id="warnings"></ul>
-        <ul class="notes" id="notes"></ul>
-      </div>
       <p class="hint center">Score only. You decide in the Dasher app.</p>
+    </section>
+
+    <!-- ================= CHART ================= -->
+    <section id="tab-chart" class="tab" hidden aria-label="Minimum pay chart">
+      <div class="card">
+        <h2>Minimum pay by miles</h2>
+        <p class="big-rule" id="chart-rule"></p>
+        <div class="tablewrap"><table id="chart-table">
+          <thead><tr><th>Miles</th><th>Est. min</th><th>Need</th><th>+10 min wait</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+        <p class="hint" id="chart-basis"></p>
+      </div>
     </section>
 
     <!-- ================= SHIFTS ================= -->
@@ -188,6 +219,13 @@
           <label class="field"><span>Borderline margin $/hr</span><input id="set-borderlineMargin" inputmode="decimal"></label>
           <label class="field"><span>Weekly goal $ <small>after vehicle cost, before taxes</small></span><input id="set-weeklyGoal" inputmode="decimal"></label>
         </div>
+        <h2>Time estimate</h2>
+        <p class="hint">Used when you don't type minutes. Starting guesses: tune them to your real trips.</p>
+        <div class="grid2">
+          <label class="field"><span>Fixed min per trip</span><input id="set-baseMinutes" inputmode="decimal"></label>
+          <label class="field"><span>Driving min per mile</span><input id="set-minutesPerMile" inputmode="decimal"></label>
+        </div>
+        <label class="check"><input type="checkbox" id="set-estimateTime"> Estimate minutes from miles when I leave Minutes blank</label>
         <label class="check"><input type="checkbox" id="set-costPerMileConfirmed"> This $/mi is my real measured cost (fuel, maintenance, tires, depreciation, insurance share)</label>
         <p class="hint">$0.45/mi is a starting placeholder, not your Silverado's actual cost.</p>
         <ul class="warnings" id="settings-errors"></ul>
@@ -218,6 +256,7 @@
 
   <nav class="tabbar" aria-label="Sections">
     <button type="button" data-tab="offer" aria-current="page">Offer</button>
+    <button type="button" data-tab="chart">Chart</button>
     <button type="button" data-tab="shifts">Shifts</button>
     <button type="button" data-tab="settings">Settings</button>
   </nav>
